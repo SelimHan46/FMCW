@@ -462,7 +462,18 @@ rxData_all = TX1;
 
 rxData_original = rxData_all;
 
-rxData_all = rxData_all - mean(rxData_all, 2);
+rxData_filtered = zeros(size(rxData_all));
+for frameIdx = 1:Frame_Number
+    startCol = (frameIdx - 1) * NumChirp_per_Frame + 1;
+    endCol = frameIdx * NumChirp_per_Frame;
+    frameData = rxData_all(:, startCol:endCol);
+    
+    % DC çıkar
+    frameDC = mean(frameData, 2);  % mean yerine median (robust)
+    rxData_filtered(:, startCol:endCol) = frameData - frameDC;
+end
+
+
 
 % ADAPTIF MTI
 % Her range bin için:
@@ -471,7 +482,8 @@ rxData_all = rxData_all - mean(rxData_all, 2);
 %   3. Sonuç: Sabit objeler = 0, Hareketli objeler kalır
 
 
-rxData_frame1 = rxData_all(:, 1:NumChirp_per_Frame);  % İlk 64 SÜTUN
+rxData_frame1 = rxData_filtered(:, 1:NumChirp_per_Frame);  % İlk 64 SÜTUN
+
 
 rangeFFT = fft(rxData_frame1, numADCSamples, 1);
 
@@ -491,11 +503,11 @@ rdMap_linear = abs(rangeDopplerFFT);
 
 
 % CFAR Parametreleri
-guardCells_range = 2;
-guardCells_doppler = 2;
-trainingCells_range = 4;
-trainingCells_doppler = 4;
-Pfa = 1e-4;
+guardCells_range = 3;
+guardCells_doppler = 3;
+trainingCells_range = 6;
+trainingCells_doppler = 6;
+Pfa = 5e-4;
 
 
 % Alpha hesaplama
@@ -546,74 +558,149 @@ detectionMap = zeros(numRangeBins, numDopplerBins);
 % 244 satır × 52 sütun = 12,688 hücre test edilir
 
 % 2D CFAR Sliding Window
+% for rangeIdx = (trainingCells_range + guardCells_range + 1) : ...
+%                (numRangeBins - trainingCells_range - guardCells_range)
+% 
+%     for dopplerIdx = (trainingCells_doppler + guardCells_doppler + 1) : ...
+%                      (numDopplerBins - trainingCells_doppler - guardCells_doppler)
+% 
+%         % CUT Test edilecek hücreyi al
+%         CUT = rdMap_linear(rangeIdx, dopplerIdx);
+% 
+%         % Training region
+% 
+%          % Pencere sınırlarını hesapla
+%          % rangeIdx = 50
+% 
+%          % rangeMin = 50 - 4 - 2 = 44
+%          % rangeMax = 50 + 4 + 2 = 56
+% 
+%          % Pencere: 44:56 = 13 satır
+%          %  13×13 pencereyi çıkar
+% 
+%         rangeMin = rangeIdx - trainingCells_range - guardCells_range;
+%         rangeMax = rangeIdx + trainingCells_range + guardCells_range;
+%         dopplerMin = dopplerIdx - trainingCells_doppler - guardCells_doppler;
+%         dopplerMax = dopplerIdx + trainingCells_doppler + guardCells_doppler;
+% 
+%         % trainingRegion = 13 × 13 matris (169 hücre)
+% 
+%         trainingRegion = rdMap_linear(rangeMin:rangeMax, dopplerMin:dopplerMax);
+% 
+%         % Guard + CUT bölgesinin pencere içindeki koordinatlarını hesapla
+% 
+%         % guardRangeMin = 4 + 1 = 5
+%         % guardRangeMax = 4 + 2×2 + 1 = 9
+% 
+%         % Guard bölgesi: 5:9 (5 satır, ortada)
+% 
+%         guardRangeMin = trainingCells_range + 1;
+%         guardRangeMax = trainingCells_range + 2*guardCells_range + 1;
+%         guardDopplerMin = trainingCells_doppler + 1;
+%         guardDopplerMax = trainingCells_doppler + 2*guardCells_doppler + 1;
+% 
+%        % Guard + CUT bölgesini sıfırla
+% 
+%        % Noise hesabına guard ve CUT dahil olmasın
+%        % Sadece training cells kullanılsın
+% 
+%        % trainingRegion = 13×13, hepsi dolu
+%        % trainingRegion = 13×13, ortası 5×5 sıfır
+% 
+%         trainingRegion(guardRangeMin:guardRangeMax, guardDopplerMin:guardDopplerMax) = 0;
+% 
+%         % Noise power
+%         % Training cells'in ortalamasını al
+%         % Bu, noise gücünü temsil eder
+%         noisePower = mean(trainingRegion(trainingRegion > 0));
+% 
+%         % Threshold
+%         threshold = alpha * noisePower;
+% 
+%         % CUT'u threshold ile karşılaştır
+%         % Eğer büyükse HEDEF TESPİT EDİLDİ
+% 
+%         % Detection
+%         if CUT > threshold
+%             detectionMap(rangeIdx, dopplerIdx) = 1;
+%         end
+%     end
+% end
+
+% OS-CFAR (Ordered Statistic) - Daha robust
+k_rank = round(0.75 * N);  % %75'lik percentile
+
 for rangeIdx = (trainingCells_range + guardCells_range + 1) : ...
                (numRangeBins - trainingCells_range - guardCells_range)
     
     for dopplerIdx = (trainingCells_doppler + guardCells_doppler + 1) : ...
                      (numDopplerBins - trainingCells_doppler - guardCells_doppler)
         
-        % CUT Test edilecek hücreyi al
         CUT = rdMap_linear(rangeIdx, dopplerIdx);
         
-        % Training region
-        
-         % Pencere sınırlarını hesapla
-         % rangeIdx = 50
-
-         % rangeMin = 50 - 4 - 2 = 44
-         % rangeMax = 50 + 4 + 2 = 56
-
-         % Pencere: 44:56 = 13 satır
-         %  13×13 pencereyi çıkar
-
         rangeMin = rangeIdx - trainingCells_range - guardCells_range;
         rangeMax = rangeIdx + trainingCells_range + guardCells_range;
         dopplerMin = dopplerIdx - trainingCells_doppler - guardCells_doppler;
         dopplerMax = dopplerIdx + trainingCells_doppler + guardCells_doppler;
         
-        % trainingRegion = 13 × 13 matris (169 hücre)
-
         trainingRegion = rdMap_linear(rangeMin:rangeMax, dopplerMin:dopplerMax);
-
-        % Guard + CUT bölgesinin pencere içindeki koordinatlarını hesapla
-
-        % guardRangeMin = 4 + 1 = 5
-        % guardRangeMax = 4 + 2×2 + 1 = 9
-
-        % Guard bölgesi: 5:9 (5 satır, ortada)
-
+        
         guardRangeMin = trainingCells_range + 1;
         guardRangeMax = trainingCells_range + 2*guardCells_range + 1;
         guardDopplerMin = trainingCells_doppler + 1;
         guardDopplerMax = trainingCells_doppler + 2*guardCells_doppler + 1;
-
-       % Guard + CUT bölgesini sıfırla
-
-       % Noise hesabına guard ve CUT dahil olmasın
-       % Sadece training cells kullanılsın
-
-       % trainingRegion = 13×13, hepsi dolu
-       % trainingRegion = 13×13, ortası 5×5 sıfır
-
+        
         trainingRegion(guardRangeMin:guardRangeMax, guardDopplerMin:guardDopplerMax) = 0;
         
-        % Noise power
-        % Training cells'in ortalamasını al
-        % Bu, noise gücünü temsil eder
-        noisePower = mean(trainingRegion(trainingRegion > 0));
+        % OS-CFAR: k'inci büyük değeri al (outlier'lara karşı robust)
+        trainingValues = sort(trainingRegion(trainingRegion > 0), 'descend');
+        if length(trainingValues) >= k_rank
+            noisePower = trainingValues(k_rank);
+        else
+            noisePower = mean(trainingValues);
+        end
         
-        % Threshold
         threshold = alpha * noisePower;
-       
-        % CUT'u threshold ile karşılaştır
-        % Eğer büyükse HEDEF TESPİT EDİLDİ
         
-        % Detection
         if CUT > threshold
             detectionMap(rangeIdx, dopplerIdx) = 1;
         end
     end
 end
+disp(['Tespit sayısı (clustering öncesi): ', num2str(sum(detectionMap(:)))]);
+
+% CLUSTERING: Yakın tespitleri birleştir (false alarm azalt)
+detectionMap_clustered = zeros(size(detectionMap));
+[detRows, detCols] = find(detectionMap == 1);
+
+if ~isempty(detRows)
+    clustered = zeros(length(detRows), 1);
+    clusterRadius = 3;  % 2 hücre yarıçap
+    
+    for i = 1:length(detRows)
+        if clustered(i) == 0
+            % Yeni cluster başlat
+            distances = sqrt((detRows - detRows(i)).^2 + (detCols - detCols(i)).^2);
+            clusterMembers = find(distances <= clusterRadius);
+            
+            % Cluster'ın merkezini bul (en güçlü sinyal)
+            maxPower = -inf;
+            maxIdx = i;
+            for j = clusterMembers'
+                if rdMap_linear(detRows(j), detCols(j)) > maxPower
+                    maxPower = rdMap_linear(detRows(j), detCols(j));
+                    maxIdx = j;
+                end
+            end
+            
+            % Sadece merkezi işaretle
+            detectionMap_clustered(detRows(maxIdx), detCols(maxIdx)) = 1;
+            clustered(clusterMembers) = 1;
+        end
+    end
+end
+
+detectionMap = detectionMap_clustered;
 
 % Hedef koordinatları
 % detectionMap'te 1 olan hücreleri bul
