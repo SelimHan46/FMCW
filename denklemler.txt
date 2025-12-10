@@ -1,0 +1,301 @@
+Radar fiziğinde, hareket eden bir hedeften yansıyan sinyalin frekans kayması:
+
+f_doppler = 2 * v * f_c / c
+
+Buradan hızı çekersek:
+
+v = f_doppler * c / (2 * f_c)
+
+
+Dalga boyu λ = c/f_c olduğundan:
+
+
+v = f_doppler * λ / 2
+
+### 2. **FFT ve Frekans Çözünürlüğü**
+
+Δf = 1 / T_toplam
+
+Burada:
+- T_toplam = Toplam gözlem süresi
+- T_toplam = N_chirp × T_chirp
+- N_chirp = 64 (chirp sayısı)
+- T_chirp = 100 μs (chirp periyodu)
+
+
+Yani:
+```
+Δf = 1 / (64 × 100μs) = 1 / 6.4ms = 156.25 Hz
+
+% Doppler frekansından hıza geçiş
+v = f_doppler * λ / 2
+
+% Minimum ölçülebilir frekans farkı (FFT'nin bir bin'i)
+Δf = 1 / (N_chirp × T_chirp)
+
+% Minimum ölçülebilir hız farkı (velocity resolution)
+v_res = Δf * λ / 2
+v_res = λ / (2 * N_chirp * T_chirp)
+
+% Parametrelerim
+fc = 77e9;              % 77 GHz
+c = 3e8;                % Işık hızı
+lambda = c/fc;          % = 3.896 mm
+NumChirp = 64;          % 64 chirp
+T_chirp = 100e-6;       % 100 μs
+
+% Hız çözünürlüğü
+v_res = lambda / (2 * NumChirp * T_chirp)
+v_res = 0.00389 / (2 * 64 * 0.0001)
+v_res = 0.00389 / 0.0128
+v_res = 0.304 m/s
+
+Neden 2 ile çarpıyoruz?
+Radar sinyali hedefe gidip geri geliyor (2 kat yol):
+
+Gidiş: Radar → Hedef
+Dönüş: Hedef → Radar
+
+Bu yüzden Doppler kayması 2 katı oluyor.
+
+
+% Diyelim ki bir araba 10 m/s hızla yaklaşıyor
+
+% 1. Doppler frekansı
+f_doppler = 2 * v * fc / c
+f_doppler = 2 * 10 * 77e9 / 3e8
+f_doppler = 5133 Hz
+
+% 2. FFT'de hangi bin'de görünür?
+bin_number = f_doppler / Δf
+bin_number = 5133 / 156.25
+bin_number = 32.85 ≈ 33. bin
+
+% 3. Doğrulama
+v_measured = bin_33 * v_resolution
+v_measured = 33 * 0.304
+v_measured = 10.03 m/s ✓
+
+% Doppler FFT sonrası 64 bin elde edersiniz
+% Her bin bir hız aralığını temsil eder
+
+Bin 1:  -9.7 m/s (hızla uzaklaşan)
+Bin 2:  -9.4 m/s
+...
+Bin 32:  0 m/s (sabit)
+Bin 33: +0.3 m/s
+...
+Bin 64: +9.7 m/s (hızla yaklaşan)
+
+% Her bin'in genişliği = v_resolution = 0.304 m/s
+
+Formül şunları birleştiriyor:
+
+Doppler etkisi (v = f_doppler × λ/2)
+FFT frekans çözünürlüğü (Δf = 1/T_toplam)
+Radar çift yol etkisi (2 faktörü)
+
+Bu sayede her FFT bin'inin kaç m/s hız farkını temsil ettiğini buluyoruz.
+ Yani formül, "FFT'nin her bir kutusunun (bin) kaç m/s'lik hız aralığını gösterdiğini" hesaplıyor.
+
+Maximum Velocity Formülünün Türetilmesi
+1. Nyquist Teoremi - Temel Prensip
+Doppler ölçümünde, hedefin fazı her chirp'te değişir.
+Bu faz değişimini doğru ölçebilmek için Nyquist kriterini sağlamalıyız:
+
+Maksimum faz değişimi < π radyan (180°) per chirp
+
+
+2. Faz Değişimi Hesabı
+Bir hedef v hızıyla hareket ettiğinde, her chirp arasında:
+
+% Bu mesafe faz değişimine neden olur
+% Radar çift yol (gidiş-dönüş) ölçer
+Toplam yol = 2 × Δd = 2 × v × T_chirp
+
+
+% Faz değişimi
+Δφ = (2π / λ) × Toplam yol
+Δφ = (2π / λ) × 2 × v × T_chirp
+Δφ = (4π × v × T_chirp) / λ
+
+% FORMÜL BREAKDOWN
+
+Δφ = (4π × v × T_chirp) / λ
+
+% Parçalara ayıralım:
+% 1. v × T_chirp = Hedefin chirp süresinde aldığı yol (metre)
+% 2. × 2 = Radar çift yol (gidiş-dönüş)  
+% 3. × (2π/λ) = Mesafeyi faza çevir
+
+% Yeniden yazalım:
+Δφ = (2π/λ) × [2 × v × T_chirp]
+      ↑         ↑
+   Mesafe→Faz  Toplam yol
+
+ Nyquist Limiti Uygulaması
+Aliasing olmaması için maksimum faz değişimi ≤ π:
+matlabΔφ_max = π
+
+(4π × v_max × T_chirp) / λ = π
+
+% π'leri sadeleştir
+(4 × v_max × T_chirp) / λ = 1
+
+% v_max'i yalnız bırak
+v_max = λ / (4 × T_chirp)
+
+Sayısal Örnek
+lambda = 3.896 mm = 0.003896 m
+T_chirp = 100 μs = 0.0001 s
+
+% Maximum velocity
+v_max = 0.003896 / (4 × 0.0001)
+v_max = 0.003896 / 0.0004
+v_max = 9.74 m/s ≈ 35 km/h
+
+Eğer faz değişimi π'den büyük olursa → Aliasing (yanlış hız ölçümü) oluşur!
+
+Aliasing Nedir? Detaylı Açıklama Aliasing, sinyalin yanlış yorumlanması demektir.
+ Yüksek frekanslı bir sinyal, düşük frekanslı gibi görünür. 
+Radar'da bu, hızlı giden bir aracın yavaş veya ters yönde gidiyormuş gibi görünmesi anlamına gelir.
+
+Filmlerde bazen tekerlek ters dönüyor gibi görünür!
+
+Gerçekte: Tekerlek çok hızlı ileri dönüyor
+Kamerada: Sanki geriye dönüyormuş gibi
+
+Neden? Kamera saniyede 24 kare çekiyor
+Tekerlek bu süreden daha hızlı dönerse → Aliasing!
+```
+
+### 2. **Helikopter Pervanesi** 🚁
+```
+Video'da pervane bazen:
+- Duruyormuş gibi görünür
+- Çok yavaş dönüyor görünür  
+- Ters dönüyor görünür
+
+Gerçekte sürekli hızlı dönüyor!
+
+
+linspace = Linearly spaced = Doğrusal aralıklı değerler oluşturur.
+matlab% GENEL KULLANIM
+linspace(başlangıç, bitiş, eleman_sayısı)
+
+% ÖRNEK
+linspace(0, 10, 5)
+% Sonuç: [0, 2.5, 5, 7.5, 10]
+%         ↑                 ↑
+%     başlangıç          bitiş
+%     Toplam 5 eleman, eşit aralıklı
+
+
+ Velocity Ekseni İçin Neden Kullanıyoruz?
+matlab% DOPPLER FFT SONUCU
+% 64 chirp → FFT → 64 bin (kutu)
+% Her bin bir hız değerini temsil eder
+
+% PROBLEM: Hangi bin hangi hızı gösteriyor?
+% ÇÖZÜM: velocityAxis ile etiketleme
+
+velocityAxis = linspace(-maxVelocity, maxVelocity, NumChirp_per_Frame);
+                        ↑             ↑            ↑
+                    -9.74 m/s     +9.74 m/s      64 değer
+
+CFAR Nedir?
+CFAR = Constant False Alarm Rate (Sabit Yanlış Alarm Oranı)
+ Amaç:
+
+
+
+
+
+Gürültüyü temizlemek
+Gerçek hedefleri bulmak
+Hedefleri nokta (point) olarak göstermek
+
+Temel Mantık:
+Radar haritasında her hücreye bakarız:
+Bu hücre gerçek hedef mi, yoksa gürültü mü?
+Karar verme yöntemi:
+
+Hücrenin etrafındaki gürültü seviyesini ölç
+Threshold (eşik) hesapla
+Eğer hücre > threshold → HEDEF! 
+Eğer hücre < threshold → Gürültü, yok say 
+
+CUT (Cell Under Test) = Test edilen hücre
+
+Bu hücre hedef mi diye test ediyoruz
+
+
+Guard Cells = Koruma hücreleri
+
+CUT'un hemen etrafı
+Hedefin sızmasını engellemek için
+Gürültü hesabına DAHİL DEĞİL
+
+
+Training Cells = Eğitim hücreleri
+
+Guard'ın dışındaki hücreler
+Bunların ortalaması = Gürültü seviyesi
+Threshold hesabında kullanılır
+
+% 1. Training cells'in ortalamasını al
+noise_power = mean(training_cells);
+
+% 2. Threshold hesapla
+threshold = alpha × noise_power;
+
+% 3. Karar ver
+if CUT > threshold
+    Detection = 1  % HEDEF!
+else
+    Detection = 0  % Gürültü
+end
+
+alpha = N × (Pfa^(-1/N) - 1)
+
+N = Training cell sayısı
+Pfa = False alarm probability (örn: 10^-4)
+
+
+totalCells'in AMACIAmaç: CFAR penceresinin toplam büyüklüğünü bulmakNeden gerekli?
+
+Kod yazarken kaç hücre tarayacağımızı bilmemiz lazım
+Alpha hesabı için gerekli
+Pencere dışına taşmamak için
+
+N= totalCells - guardCellCount
+
+
+N = Gerçek training cell sayısı
+
+totalCells = 169 (Tüm pencere)
+guardCellCount = 25 (Guard + CUT)
+N = 169 - 25 = 144 (Sadece training cells)
+
+
+ ÖZET AKIŞ DİYAGRAMI
+
+  Her hücreyi tara (7:250 satır, 7:58 sütun)
+  
+ CUT = Test edilecek hücre
+  
+ 13×13 pencere al
+  
+ Ortadaki 5×5'i sıfırla (Guard + CUT)
+  
+ Kalan 144 hücrenin ortalaması = noise
+  
+6. threshold = 9.86 × noise
+ 
+7. CUT > threshold?
+    EVET detectionMap = 1 (HEDEF!)
+    HAYIR detectionMap = 0 (Gürültü)
+  
+8. Tüm 1'lerin koordinatlarını al
+  
+9. Grafik üzerine çiz

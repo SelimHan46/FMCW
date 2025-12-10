@@ -1,0 +1,361 @@
+MTI (Moving Target Indication) ADAPTİF FİLTRE - Detaylı Teori
+1. MTI NEDİR?
+MTI (Moving Target Indication) = Hareketli Hedef Göstergesi
+Amaç: Sabit objeleri (clutter) filtrelemek, sadece hareketli objeleri görmek
+
+
+RADAR'DA SORUN:
+Radar görüyor:
+- Araba (hareketli) ✓ İstiyoruz
+- Bina (sabit) ✗ İstemiyoruz
+- Ağaç (sabit) ✗ İstemiyoruz
+- Zemin (sabit) ✗ İstemiyoruz
+
+Sabit objeler çok güçlü sinyal verir → Hareketli objeyi gizler
+
+2. MTI FİLTRE PRENSİBİ
+TEMELFİZİK:
+SABİT OBJE:
+Chirp 1: Faz = 0°
+Chirp 2: Faz = 0°
+Chirp 3: Faz = 0°
+→ Faz değişimi = 0 → Doppler frekansı = 0 Hz
+
+HAREKETLİ OBJE:
+Chirp 1: Faz = 0°
+Chirp 2: Faz = 15°
+Chirp 3: Faz = 30°
+→ Faz değişimi var → Doppler frekansı ≠ 0 Hz
+
+MTI MANTIĞI:
+Doppler = 0 Hz olan her şeyi sil!
+
+3. ADAPTİF FİLTRE NEDİR?
+NORMAL FİLTRE:
+
+Sabit katsayılar
+Tüm veriye aynı filtre
+Clutter değişirse çalışmaz
+
+ADAPTİF FİLTRE:
+
+Katsayılar otomatik değişir
+Clutter'a göre kendini ayarlar
+Her range bin için farklı filtre
+
+4. ADAPTİF MTI FİLTRE TİPLERİ
+A) WIENER FİLTRE
+Amaç: Minimum mean square error (MMSE)
+Formül:
+w_opt = R^(-1) * p
+
+w_opt = Optimal filtre katsayıları
+R     = Clutter covariance matrisi (otokorelasyon)
+p     = İstenen sinyal (cross-correlation)
+Nasıl çalışır:
+
+Clutter'ın istatistiksel yapısını öğren (R)
+Optimal filtre katsayılarını hesapla
+Bu katsayılarla sinyali filtrele
+
+B) LMS (Least Mean Squares)
+Amaç: Gradyan descent ile optimal filtreyi bul
+Formül:
+w(n+1) = w(n) + μ * e(n) * x(n)
+
+w(n) = Filtre katsayıları (n. iterasyon)
+μ = Öğrenme hızı (learning rate)
+e(n) = Hata = d(n) - y(n)
+x(n) = Giriş sinyali
+d(n) = İstenen sinyal
+y(n) = Filtre çıktısı
+Avantaj: Bilgisayar için kolay, gerçek zamanlı çalışır
+
+C) RLS (Recursive Least Squares)
+Amaç: LMS'ten daha hızlı yakınsama
+Formül:
+w(n) = w(n-1) + K(n) * e(n)
+K(n) = Kalman gain (kazanç matrisi)
+Avantaj: Çok hızlı öğrenir, az örnekle çalışır
+Dezavantaj: Hesaplama yoğun
+
+
+5. COVARIANCE MATRİSİ (R)
+R NEDİR?
+Clutter'ın (sabit objeler) otokorelasyon matrisi
+Formül:
+R = E[x * x^H]
+
+E[.] = Beklenen değer (ortalama)
+x = Sinyal vektörü (chirpler)
+x^H = x'in Hermitian transpose (kompleks eşlenik + transpose)
+
+SABİT OBJE vs HAREKETLİ OBJE
+Radar 3 kez sinyal gönderiyor (3 chirp):
+SABİT BİNA:
+Chirp 1: Mesafe = 10.0 m  →  Faz = 0°
+Chirp 2: Mesafe = 10.0 m  →  Faz = 0°
+Chirp 3: Mesafe = 10.0 m  →  Faz = 0°
+
+Fark yok! ← Bu "0 Hz frekans" demek
+HAREKETLİ ARABA:
+Chirp 1: Mesafe = 10.0 m  →  Faz = 0°
+Chirp 2: Mesafe = 10.2 m  →  Faz = 20°
+Chirp 3: Mesafe = 10.4 m  →  Faz = 40°
+
+Faz değişiyor! ← Bu "frekans var" demek
+
+MTI FİLTRE MANTIĞI
+Frekans = 0 Hz    →  SABİT OBJE   →  SİL! ❌
+Frekans ≠ 0 Hz    →  HAREKETLİ    →  TART! ✓
+Yani:
+
+Bina: Frekans = 0 → Sil
+Ağaç: Frekans = 0 → Sil
+Araba: Frekans = 5 Hz → Göster! ✓
+
+MTI FİLTRE OLMADAN:
+Radar Ekranı:
+
+█████████  ← Bina (çok parlak)
+██████     ← Ağaç (parlak)
+█          ← Araba (görünmüyor)
+MTI FİLTRE İLE:
+Radar Ekranı:
+
+           ← Bina (silindi)
+           ← Ağaç (silindi)
+█████      ← Araba (şimdi net görünüyor!) 
+
+ADAPTİF FİLTRE NEDİR?
+"Adaptif" = Kendini otomatik ayarlayan
+NORMAL FİLTRE:
+Filtre: "0 Hz'i her zaman sil"
+Problem: Eğer clutter değişirse çalışmaz
+ADAPTİF FİLTRE:
+Filtre: "Hmm, şu anda sabit objeler nasıl davranıyor?"
+Filtre: "Ona göre kendimi ayarlayayım"
+Filtre: "Tamam, şimdi silebilirim"
+
+NEREDE KULLANILIYOR?
+
+1. HAVA TRAFİK KONTROLÜ
+Problem: Bulutlar, kuşlar, dağlar → Sabit/yavaş
+Çözüm: MTI ile sadece uçakları göster
+
+2. OTOMOTİV RADAR
+Problem: Yol kenarındaki binalar, ağaçlar
+Çözüm: MTI ile sadece arabaları göster
+
+3. GÜVENLIK
+Problem: Duvarlar, mobilyalar
+Çözüm: MTI ile sadece hareket eden insanları göster
+
+ÖZET - 3 CÜMLEDE MTI
+
+Radar hem sabit hem hareketli objeleri görür
+Sabit objeler çok güçlü, hareketliyi gizler
+MTI filtre sabit olanları siler, sadece hareketli kalır
+
+MTI FİLTRE YAZMAK İÇİN 3 YÖNTEM VAR
+YÖNTEM 1: BASİT MTI (Finite Impulse Response - FIR)
+En basit, hızlı, anlaşılır
+
+YÖNTEM 2: ADAPTİF MTI (Wiener Filter)
+Orta seviye, her range bin'e özel
+
+YÖNTEM 3: GELİŞMİŞ ADAPTİF (LMS/RLS)
+Karmaşık, çok güçlü
+
+
+BASİT MTI FİLTRE - 2 TİP
+A) 2-PULSE CANCELLER (En basit)
+Mantık: İki ardışık chirp'i çıkar
+
+Chirp 1: [5, 6, 5]
+Chirp 2: [5, 6, 5]
+Fark:    [0, 0, 0]  ← Sabit obje silindi!
+
+Chirp 1: [5, 6, 5]
+Chirp 2: [6, 7, 6]
+Fark:    [1, 1, 1]  ← Hareketli obje kaldı
+
+
+rangeFFT(:, 1:end-1)
+```
+
+Bu ne demek? **İlk chirp'ten son chirp'e KADAR (son hariç)**
+```
+        Chirp1  Chirp2  Chirp3  ...  Chirp511
+Bin1:   [10]    [10]    [10]   ...   [10]
+Bin2:   [15]    [15]    [15]   ...   [15]
+
+Sonuç: 256 x 511 matris (Chirp512 yok!)
+
+ADIM 2: İKİNCİ KISIM
+matlabrangeFFT(:, 2:end)
+```
+
+Bu ne demek? **İkinci chirp'ten SON chirp'e kadar**
+```
+        Chirp2  Chirp3  Chirp4  ...  Chirp512
+Bin1:   [10]    [10]    [10]   ...   [10]
+Bin2:   [15]    [15]    [15]   ...   [15]
+...
+Sonuç: 256 x 511 matris (Chirp1 yok!)
+
+ADIM 3: ÇIKARMA İŞLEMİ
+matlabfiltered = rangeFFT(:, 2:end) - rangeFFT(:, 1:end-1)
+```
+```
+        (Chirp2 - Chirp1)  (Chirp3 - Chirp2)  ...  (Chirp512 - Chirp511)
+Bin1:   [10-10]           [10-10]           ...   [10-10]
+Bin2:   [15-15]           [15-15]           ...   [15-15]
+```
+
+---
+
+## GÖRSEL ÖRNEK
+
+### SABİT OBJE (Bina):
+
+**Orijinal veri:**
+```
+        Chirp1  Chirp2  Chirp3
+Bin50:  [100]   [100]   [100]   ← Hep aynı (sabit)
+```
+
+**Çıkarma sonrası:**
+```
+        (C2-C1)  (C3-C2)
+Bin50:  [0]      [0]      ← Fark yok = Silindi! ✓
+```
+
+---
+
+### HAREKETLİ OBJE (Araba):
+
+**Orijinal veri:**
+```
+        Chirp1  Chirp2  Chirp3
+Bin80:  [50]    [55]    [60]    ← Artıyor (hareketli)
+```
+
+**Çıkarma sonrası:**
+```
+        (C2-C1)  (C3-C2)
+Bin80:  [5]      [5]     ← Fark var = Kaldı! ✓
+
+DAHA DETAYLI ÖRNEK
+Diyelim ki sadece Bin 50'ye bakalım:
+Orijinal:
+matlabrangeFFT(50, :) = [100, 100, 100, 100, 100, ...]  % 512 chirp
+                  ↑     ↑     ↑     ↑     ↑
+                  C1    C2    C3    C4    C5
+İlk kısım (1:end-1):
+matlabrangeFFT(50, 1:end-1) = [100, 100, 100, 100, ...]  % 511 chirp
+                         ↑     ↑     ↑     ↑
+                         C1    C2    C3    C4
+İkinci kısım (2:end):
+matlabrangeFFT(50, 2:end) = [100, 100, 100, 100, ...]  % 511 chirp
+                       ↑     ↑     ↑     ↑
+                       C2    C3    C4    C5
+Çıkarma:
+matlabfiltered(50, :) = [100-100, 100-100, 100-100, ...]
+                = [0,       0,       0,       ...]  ← Sabit obje silindi!
+
+NEDEN BU İŞE YARIYOR?
+FİZİK MANTIĞI:
+Sabit obje:
+
+Chirp 1: Mesafe = 10.0 m
+Chirp 2: Mesafe = 10.0 m
+Fark: 0 m → Çıkarınca 0
+
+Hareketli obje:
+
+Chirp 1: Mesafe = 10.0 m
+Chirp 2: Mesafe = 10.1 m
+Fark: 0.1 m → Çıkarınca değer var
+
+
+MATLAB KODUNDA ADIM ADIM
+matlab% Örnek veri
+rangeFFT = [
+    100, 100, 100;  % Bin1: Sabit obje
+     50,  55,  60   % Bin2: Hareketli obje
+];
+% 2 x 3 matris (2 range bin, 3 chirp)
+
+% ADIM 1: İlk kısım
+part1 = rangeFFT(:, 1:end-1)
+% Sonuç:
+% [100, 100;  ← Chirp1, Chirp2
+%   50,  55]  
+
+% ADIM 2: İkinci kısım
+part2 = rangeFFT(:, 2:end)
+% Sonuç:
+% [100, 100;  ← Chirp2, Chirp3
+%   55,  60]
+
+% ADIM 3: Çıkar
+filtered = part2 - part1
+% Sonuç:
+% [0, 0;      ← Sabit obje silindi
+%  5, 5]      ← Hareketli obje kaldı!
+```
+
+---
+
+## ÖZET
+```
+rangeFFT(:, 2:end) - rangeFFT(:, 1:end-1)
+         ↑                    ↑
+    [C2,C3,C4,...]      [C1,C2,C3,...]
+         ↓                    ↓
+    (C2-C1), (C3-C2), (C4-C3), ...
+Yani: Her chirp'i bir önceki chirp'ten çıkar!
+
+ANLAŞILDI MI?
+Şimdi size soru:
+
+✅ Neden iki chirp çıkarıyoruz? → Farkı bulmak için
+✅ Ne oluyor sabit objede? → Fark = 0
+✅ Ne oluyor hareketli objede? → Fark ≠ 0
+
+Anladıysanız, şimdi kodunuza ekleyelim mi? 
+
+ÖNCE 2-PULSE'U HATIRLA
+2-PULSE CANCELLER:
+filtered(n) = x(n) - x(n-1)
+Grafik:
+Chirp 1  Chirp 2  Chirp 3
+  ↓        ↓        ↓
+  10   →   10   →   10   (Sabit obje)
+
+Fark: 10-10 = 0,  10-10 = 0  ✓ Silindi
+Problem: Gürültüye çok hassas!
+
+MATEMATİK AÇIKLAMA
+ADIM 1: BİRİNCİ FARK (First Difference)
+Δ₁ = x(n) - x(n-1)
+ADIM 2: İKİNCİ FARK (Second Difference)
+Δ₂ = [x(n) - x(n-1)] - [x(n-1) - x(n-2)]
+Açalım:
+Δ₂ = x(n) - x(n-1) - x(n-1) + x(n-2)
+Δ₂ = x(n) - 2*x(n-1) + x(n-2)
+
+Adaptive MTI İdeal Çünkü:
+1. DC Component Çok Güçlü
+
+v=0'daki sarı çizgi tüm mesafe aralığında var
+Bu, statik clutter demek (sabit obje)
+Adaptive MTI bunu tamamen siler
+
+// Adaptive MTI:
+y = x - mean(x, 2)  // Her range bin'in ortalaması
+```
+- **Tüm chirpler**in ortalamasını alır
+- DC component (v=0) **garantili** olarak sıfırlanır
+- Blind speed problemi **yok**

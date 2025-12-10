@@ -1,0 +1,715 @@
+%% PROBLEM: Range-Doppler'ın Eksikliği
+% Range-Doppler haritası bize şunu veriyor:
+
+% Mesafe ✓
+% Hız ✓
+% Zaman bilgisi ✗
+
+% Örnek Senaryo:
+% Diyelim ki bir araba önce durdu, sonra hızlandı, sonra tekrar durdu.
+% Range-Doppler'da ne görürüz?
+
+% 0 m/s'de bir sinyal (durduğu anlar)
+% 10 m/s'de bir sinyal (hızlı gittiği anlar)
+
+% AMA HANGİSİ ÖNCE OLDU BİLEMEYİZ!
+% STFT İLE ÇÖZÜM
+% STFT (Short-Time Fourier Transform) = Zamana bağlı spektrum analizi
+
+% Range-Doppler: Tüm zamanın ortalaması → Statik bir fotoğraf
+% STFT: Her zaman diliminde ayrı analiz → Video gibi
+
+% Senaryo: Bir arabanın 5 saniyelik hareketi
+
+% Saniye 0-1: Araba duruyor (0 m/s)
+% Saniye 1-2: Araba hızlanıyor (0 5 m/s)  
+% Saniye 2-3: Sabit hızda (5 m/s)
+% Saniye 3-4: Hızlanmaya devam (5 10 m/s)
+% Saniye 4-5: Frenleme (10 0 m/s)
+
+% Range-Doppler gösterimi
+
+% Sadece: "Bu arabadan 0, 5, 10 m/s sinyalleri geldi"
+% Ne zaman? Bilmiyoruz!
+
+% TEKNİK AÇIKLAMA
+
+% STFT'nin Çalışma Prensibi
+
+% 1. Pencere Kaydırma:
+   % 512 chirp'imiz var (8 frame × 64 chirp)
+   % Bir pencere boyutu seçiyoruz (örn: 32 chirp)
+   % Bu pencereyi kaydırarak ilerliyoruz
+
+% 2. Her Pencerede FFT:
+
+  % Pencere 1: Chirp 1-32    FFT  Doppler spektrum 1
+  % Pencere 2: Chirp 17-48   FFT  Doppler spektrum 2  
+  % Pencere 3: Chirp 33-64   FFT  Doppler spektrum 3
+
+% Sonuç: 3D Veri
+
+% X ekseni: Hız (Doppler)
+% Y ekseni: Mesafe (Range)
+% Z ekseni: Zaman
+
+% STFT'NİN FAYDALARI
+
+% Micro-Doppler İmzaları:
+
+% İnsan yürürken: Kollar, bacaklar farklı hızlarda
+% Drone: Pervaneler dönüyor
+% Her birinin kendine özgü zamansal imzası var
+
+
+% Hareketli Hedef Takibi:
+
+% Objenin hızının nasıl değiştiğini görürüz
+% Hızlanma/yavaşlama anlarını tespit ederiz
+
+
+% Sınıflandırma:
+
+% İnsan mı? Araba mı? Bisiklet mi?
+% Her birinin farklı STFT deseni vardır
+
+% 1. WINDOWSIZE NEDİR?
+% WindowSize = STFT'de her seferinde analiz edeceğimiz chirp sayısı
+% WindowSize=32: [========]  Bir seferde 32 chirp'e bakıyoruz
+
+% WindowSize'ın etkisi:
+% windowSize = 8;   % → Hızlı güncelleme, kaba frekans
+% windowSize = 32;  % → Dengeli çözüm
+% windowSize = 128; % → Yavaş güncelleme, hassas frekans
+
+% NEDEN 32 SEÇTİK ?
+
+% Frame Boyutuna Uygun:
+
+% 1 Frame = 64 chirp
+% 32 chirp = Yarım frame
+
+% Mantık:
+% Bir frame'i 2 parçaya bölebiliriz
+% Her yarım frame'de analiz yapabiliriz
+
+% 2'nin Kuvveti (FFT Optimizasyonu):
+
+% 32 = 2^5
+
+% FFT hızları:
+% 30 chirp → YAVAŞ (2'nin kuvveti değil)
+% 32 chirp → HIZLI (2^5)
+% 33 chirp → YAVAŞ
+
+% 2. OVERLAP NEDİR?
+% Overlap YOK (0 chirp):
+% Pencere 1: [1-32]
+% Pencere 2: [33-64] 
+% Pencere 3: [65-96]
+
+% Overlap VAR (16 chirp):
+% Pencere 1: [1-32]
+% Pencere 2: [17-48]  ← 16 chirp örtüşme
+% Pencere 3: [33-64]
+
+% OVERLAP'IN AMACI:
+
+%  Veri Kaybını Önleme:
+
+% OVERLAP YOK:
+% t=3.2ms'de bir olay → Pencere 1'in sonu
+% t=3.3ms'de devamı  → Pencere 2'nin başı
+% SONUÇ: Olay tam ortadan bölündü! 
+
+% OVERLAP VAR:
+% Aynı olay → Hem Pencere 1'de hem Pencere 2'de
+% SONUÇ: Olayın tamamı yakalandı
+
+%Matematiksel Sebep:
+
+% yüzde 50 overlap ile:
+% Her chirp tam 2 pencerede görünür
+% Ne eksik ne fazla
+
+
+% Formül:
+% Optimal Overlap = WindowSize / 2 = 32 / 2 = 16
+
+% STEPSIZE NEDİR?
+% stepSize = windowSize - overlap = 32 - 16 = 16
+
+% StepSize = Pencereyi kaç chirp kaydıracağız
+
+% stepSize = 16 demek:
+% Pencere 1: Chirp [1-32]
+           % 16 chirp kaydir 
+% Pencere 2: Chirp [17-48]
+          %  16 chirp kaydir →
+% Pencere 3: Chirp [33-64]
+
+% floor() = Aşağı yuvarlama fonksiyonu
+
+
+% Neden floor kullanıyoruz?
+
+% Diyelim hesaplama sonucu 29.7 pencere çıktı
+% 29.7 pencere OLMAZ!  Ya 29 ya 30
+% floor(29.7) = 29 TAM pencere sayısı
+
+% totalChirps_STFT - windowSize
+
+% NEDEN ÇIKARIYORUZ?
+
+% 512 chirp var, pencere 32 chirp
+
+% SON PENCERE nerede başlayabilir?
+% Chirp 481'de başlarsa  481-512 arası = 32 chirp eksik
+% Chirp 482'de başlarsa  482-512 arası = 31 chirp
+
+% Yani: 512 - 32 = 480
+% Son pencere EN FAZLA 480. chirp'te başlayabilir
+
+% stepSize = 16  Her seferinde 16 chirp atlıyoruz
+% 480 / 16 = 30 adım
+
+% Başlangıç: 0
+% Adım 1: 0 + 16 = 16
+% Adım 2: 16 + 16 = 32
+% Adım 3: 32 + 16 = 48
+
+% Adım 30: 464 + 16 = 480
+
+% NEDEN +1 EKLİYORUZ?
+
+% 0. adımda  1. pencere
+% 1. adımda  2. pencere
+% 2. adımda  3. pencere
+
+% 30. adımda  31. pencere
+
+% 30 adım = 31 pencere!
+
+% Asansör Analojisi:
+
+% 0. kat 5. kata çıkmak için kaç kat çıkarsın?
+% 5 - 0 = 5? YANLIŞ!
+% 0,1,2,3,4,5  6 kat var!
+
+% numWindows = floor((512 - 32) / 16) + 1
+          % = floor(480 / 16) + 1
+          % = floor(30) + 1
+          % = 30 + 1
+          % = 31 pencere
+
+% 31 Pencerenin Konumları:
+
+% Pencere 1:  [1-32]
+% Pencere 2:  [17-48]
+% Pencere 3:  [33-64]
+% Pencere 4:  [49-80]
+
+% Pencere 30: [465-496]
+% Pencere 31: [481-512] Son pencere
+
+% ÖZET TABLO
+
+% totalChirps_STFT  512  Toplam veri miktarı 
+% windowSize  32  Bir pencerenin boyutu 
+% stepSize  16  Pencere kaydırma adımı 
+% 480  512-32  Son pencere başlangıcı 
+% 30  480/16   Toplam adım sayısı 
+% 31  30+1  TOPLAM PENCERE SAYISI 
+
+% stftMagnitude_dB = 256 x 64 x 15
+  %  15 zaman penceresi  
+  % 64 hız kutusu (velocity bin)
+  % 256 mesafe kutusu (range bin)
+  % 3 boyutlu bir küp! 
+
+ %  matris(satır, sütun, katman)
+
+ % stftMagnitude_dB(rangeBin_min:rangeBin_max, :, :)
+ % 19:27 (9 range bin)
+ % Tüm velocity bin'ler (64)
+ % Tüm zaman pencereleri (15)
+
+ % mean(stftMagnitude_dB(rangeBin_min:rangeBin_max, :, :), 1)
+ %   1. boyut boyunca ortala
+
+ % ÖNCE (9 x 64 x 15):
+ % SONRA (1 x 64 x 15):
+
+ %  Obje 0.7-1.0 metre arasında bir yerde (kesin bilmiyoruz)
+ % Bu 1 x 64 x 15 matris aslında:
+ % 64 x 15 olabilir (1 gereksiz)
+ % velocityTimeMap = squeeze(ortalamalı);  % 64 x 15
+
+
+ % imeAxis_stft = ((0:numWindows-1) * hopSize * chirpRepetitionTime) + timePerWindow/2;
+ % Her pencerenin "zaman damgası" ne olmalı?
+ %  Her pencere farklı zamanda
+
+ % PENCERE BAŞLANGIÇTAN ORTAYA KAYDIR
+
+ % Başlangıç           Bitiş
+ % (0 ms)              (6.4 ms)
+
+ % Neden orta nokta?
+ % Pencere 64 chirp kapsıyor
+ % Objenin konumu pencerenin ortalaması
+ % Başlangıç noktası temsili değil!
+
+ % Örnekleme Oranı = Pencere Boyutu / Atlama Miktarı
+                %  = windowSize / hopSize
+
+% rawSignal_1D uzunluğu = 131,072 örnek
+% windowSize_STFT = 256
+% hopSize_STFT = 128
+
+% numWindows_STFT = floor((131072 - 256) / 128) + 1
+               % = floor(130816 / 128) + 1
+               % = floor(1022) + 1
+               % = 1022 + 1
+               % = 1023 pencere
+
+% HAM VERİ ÜZERİNDE STFT
+% 1D ham sinyal boyutu: 131072
+% STFT Pencere boyutu: 256 örnek
+% STFT Overlap: 128 örnek
+% Toplam STFT pencere sayısı: 1023 
+
+
+% PENCERE İNDEKSLERİ MANTIGI
+
+% rawSignal_1D = 131,072 örnek (1D dizi)
+
+% Pencere 1:
+
+% Kaç örneklik? 256
+% Nereden başlayacak? İndeks 1'den
+% Nerede bitecek? İndeks 256'da
+
+% startIdx = 1
+% endIdx = 256
+
+% Alınan: rawSignal_1D(1:256)   256 örnek 
+
+% Pencere 1: 1-256
+% hopSize kadar ilerle: +128
+% Yeni başlangıç: 1 + 128 = 129
+
+% startIdx = 129
+% endIdx = 129 + 256 - 1 = 384
+
+% Alınan: rawSignal_1D(129:384)   256 örnek
+
+% Pencere 3:
+
+% Pencere 2 başladı: 129
+% hopSize kadar ilerle: +128
+% Yeni başlangıç: 129 + 128 = 257 
+
+% startIdx = 257
+% endIdx = 257 + 256 - 1 = 512
+
+% Alınan: rawSignal_1D(257:512)  256 örnek 
+
+% startIdx = (winIdx - 1) * hopSize_STFT + 1;
+
+         %  Pencere no   Her adımda       İlk indeks
+         %  (0'dan başla) ne kadar ilerle? 1'den başlar
+
+
+% Pencere 1 (winIdx = 1):
+% startIdx = (1 - 1) * 128 + 1
+         % = 0 * 128 + 1
+         % = 0 + 1
+         %  = 1 
+
+% endIdx = 1 + 256 - 1
+      %  = 256
+
+% Alınan: 1:256 (256 örnek)
+
+
+Örnekleme Frekansı Mantığı
+Temel Bilgiler:
+
+Tc = 40e-6 saniye = 40 μs (Bir chirp'in süresi)
+numADCSamples = 256 (Bir chirp'te kaç örnek alınıyor)
+
+Örnekleme Periyodu (Ts):
+Ts = Tc / numADCSamples
+Ts = 40e-6 / 256
+Ts = 156.25e-9 saniye = 156.25 nanosaniye
+
+
+Bu demek ki: Her 156.25 ns'de bir örnek alınıyor
+Örnekleme Frekansı (fs):
+matlabfs = 1 / Ts
+fs = 1 / (Tc / numADCSamples)
+fs = numADCSamples / Tc
+fs = 256 / 40e-6
+fs = 6.4 MHz
+```
+
+**Mantık:**
+- 40 μs içinde 256 örnek alınıyor
+- Saniyede kaç örnek alınır? → `256 / 40e-6 = 6.4 milyon örnek`
+- Yani **fs = 6.4 MHz**
+
+**Formül açılımı:**
+```
+fs = 1 / Ts
+fs = 1 / (Tc / numADCSamples)
+fs = numADCSamples / Tc
+
+Örnekleme Frekansını Neden Buluyoruz?
+STFT'de 2 eksen var:
+
+Zaman ekseni → Hangi anda?
+Frekans ekseni → Hangi frekansta?
+
+Bu eksenleri oluşturmak için fs lazım.
+
+1. Tc / numADCSamples = Tek Bir Örneğin Süresi
+Tc = 40e-6 saniye (40 μs)
+numADCSamples = 256
+
+Tc / numADCSamples = 40e-6 / 256 = 156.25e-9 saniye
+
+Anlamı: Bir örnek ne kadar sürede alınıyor?
+
+40 μs içinde 256 örnek alınıyor
+Bir örnek = 40/256 = 156.25 nanosaniye
+
+Yani: Tc / numADCSamples = Örnekleme periyodu (Ts) = 1 örneğin süresi
+
+2. hopSize_STFT * (Tc / numADCSamples) = Bir Pencere Atlama Süresi
+hopSize_STFT = 128 örnek
+Tc / numADCSamples = 156.25 ns (1 örnek)
+
+128 örnek * 156.25 ns = 20 μs
+
+Anlamı: Her pencere kaydırmasında ne kadar zaman ilerliyor?
+
+Her pencere 128 örnek atlıyor
+128 örnek = 128 * 156.25 ns = 20 μs
+
+ (0:numWindows_STFT-1) = Pencere Numaraları
+matlabnumWindows_STFT = 1023 (diyelim)
+
+(0:numWindows_STFT-1) = [0, 1, 2, 3, ..., 1022]
+Neden -1?
+
+İlk pencere = 0. zaman
+Son pencere = 1022. pencere
+
+Toplamda 1023 pencere var (0'dan 1022'ye kadar)
+
+timeAxis_STFT = (0:numWindows_STFT-1) * hopSize_STFT * (Tc / numADCSamples)
+```
+
+**Her pencere için zaman hesabı:**
+```
+Pencere 0:  0 * 128 * 156.25 ns = 0 saniye
+Pencere 1:  1 * 128 * 156.25 ns = 20 μs
+Pencere 2:  2 * 128 * 156.25 ns = 40 μs
+Pencere 3:  3 * 128 * 156.25 ns = 60 μs
+...
+Pencere 1022: 1022 * 128 * 156.25 ns = 20.44 ms
+
+
+ÖZET
+
+Tc / numADCSamples         → 1 örneğin süresi (156.25 ns)
+hopSize_STFT               → Kaç örnek atlıyor (128)
+hopSize_STFT * Ts          → Bir atlama ne kadar süre (20 μs)
+(0:numWindows-1)           → Pencere numaraları [0,1,2,...]
+(0:numWindows-1) * 20 μs   → Her pencerenin başlangıç zamanı
+Sonuç: Her pencerenin gerçek zamandaki konumunu buluyoruz!
+
+Frekans Eksenini Neden ve Nasıl Buluyoruz?
+FFT Çıktısı Ne Verir?
+stftResult_1D(:, winIdx) = fft(windowData_1D, windowSize_STFT);
+```
+
+**FFT çıktısı:**
+- 256 değer (256 bin)
+- Her bin bir frekans bileşeni
+
+**PROBLEM:** Bu binler hangi frekanslara karşılık geliyor?
+```
+Bin 0 → ? Hz
+Bin 1 → ? Hz
+Bin 2 → ? Hz
+...
+Bin 255 → ? Hz
+
+## FFT Frekans Çözünürlüğü Formülü
+
+**Temel Kural:**
+```
+Frekans Çözünürlüğü = fs / N
+
+fs = Örnekleme frekansı (6.4 MHz)
+N = FFT uzunluğu (256)
+
+Δf = fs / windowSize_STFT
+Δf = 6.4e6 / 256
+Δf = 25 kHz
+Anlamı: Her bin 25 kHz aralıklı
+
+Her Bin'in Frekansını Bulma
+
+freqAxis_STFT = (0:windowSize_STFT-1) * fs / windowSize_STFT;
+
+Adım Adım:
+1. Bin numaralarını oluştur:
+(0:windowSize_STFT-1) = [0, 1, 2, 3, ..., 255]
+
+2. Her bin numarasını frekansa çevir:
+Bin 0:   0 * (fs/256) = 0 * 25kHz = 0 Hz
+Bin 1:   1 * (fs/256) = 1 * 25kHz = 25 kHz
+Bin 2:   2 * (fs/256) = 2 * 25kHz = 50 kHz
+Bin 3:   3 * (fs/256) = 3 * 25kHz = 75 kHz
+...
+Bin 255: 255 * (fs/256) = 255 * 25kHz = 6.375 MHz
+
+
+## Neden `fs / windowSize_STFT?
+
+**FFT teorisi:**
+- N noktalı FFT yapıyorsun
+- Örnekleme frekansı `fs`
+- Frekans aralığı: `0` ile `fs` arası
+- Bu aralık N parçaya bölünür
+```
+Toplam frekans aralığı = fs
+Parça sayısı = N
+Her parça = fs / N
+```
+
+**Bizim durumumuzda:**
+```
+fs = 6.4 MHz
+N = 256
+Her bin = 6.4 MHz / 256 = 25 kHz
+
+
+windowSize_STFT        256 FFT           uzunluğu (kaç bin)
+fs                     6.4 MHz           Örnekleme frekansı
+fs / windowSize_STFT   25 kHz            Her bin'in frekans aralığı
+(0:255)                Bin numaraları    0,  1, 2, ..., 255
+(0:255) * 25kHz        Frekans değerleri 0, 25k, 50k, ...
+
+
+Sonuç: Bin numaralarını gerçek frekans değerlerine çeviriyoruz!
+
+Frekans Çözünürlüğü Nedir?
+Basit Tanım: FFT'nin ayırt edebileceği en küçük frekans farkı
+
+Örnek ile Anlatalım
+Senaryo: İki Obje Var
+Obje 1: 10.0 metre uzakta → Beat frekansı = 100 kHz
+Obje 2: 10.5 metre uzakta → Beat frekansı = 125 kHz
+
+Fark: 125 - 100 = 25 kHz
+SORU: FFT bu iki objeyi ayırt edebilir mi?
+CEVAP:
+
+Frekans çözünürlüğü = 25 kHz ise → EVET, ayırt eder
+Frekans çözünürlüğü = 50 kHz ise → HAYIR, ayırt edemez (tek obje gibi görür)
+
+
+Neden Sadece Pozitif Frekansları Alıyoruz?
+FFT Çıktısının Yapısı
+FFT çıktısı simetriktir (gerçek sinyaller için):
+FFT Çıktısı (256 bin):
+
+Bin 0:        0 Hz       (DC bileşen)
+Bin 1-127:    Pozitif frekanslar (0 → +3.2 MHz)
+Bin 128:      Nyquist frekansı (3.2 MHz)
+Bin 129-255:  Negatif frekanslar (-3.2 MHz → 0)
+```
+
+*Görsel:**
+```
+Frekans:
+    -3.2MHz          0Hz          +3.2MHz
+        |-------------|-------------|
+    [Negatif]      [DC]      [Pozitif]
+    Bin 129-255   Bin 0    Bin 1-127
+        ↑                      ↑
+    AYNI BİLGİ           AYNI BİLGİ
+    (Ayna görüntüsü)
+```
+
+---
+
+## Negatif Frekans Nedir?
+
+### Fiziksel Anlam
+
+**Gerçek sinyallerde negatif frekans fiziksel değildir!**
+```
+Pozitif frekans: Obje yaklaşıyor (Doppler +)
+Sıfır frekans:   Obje sabit
+Negatif frekans: Obje uzaklaşıyor (Doppler -)
+AMA Range-FFT'de (mesafe için):
+
+Sadece pozitif frekanslar anlamlı
+Negatif frekans = Matematiksel artifact (FFT'nin doğası)
+
+Neden windowSize_STFT / 2?
+matlabhalfBin = floor(windowSize_STFT / 2);
+halfBin = floor(256 / 2);
+halfBin = floor(128);
+halfBin = 128;
+```
+
+**FFT çıktısı:**
+```
+Toplam bin: 256
+İlk yarı:   0-127   (128 bin) → Pozitif frekanslar
+İkinci yarı: 128-255 (128 bin) → Negatif frekanslar
+
+
+## ÖZET
+
+| Kavram | Değer | Açıklama |
+|--------|-------|----------|
+| **FFT çıktısı** | 256 bin | Pozitif + Negatif |
+| **halfBin** | 128 | İlk yarı (pozitif) |
+| **floor()** | Aşağı yuvarlama | Tek sayılar için tam sayı verir |
+| **Neden yarısı?** | Simetri | İkinci yarı = ilk yarının tekrarı |
+| **Neden floor?** | Güvenlik | Her N için çalışır (tek/çift) |
+
+**Basit cevap:** 
+```
+FFT'nin ikinci yarısı, ilk yarının ayna görüntüsü.
+Aynı bilgiyi tekrar göstermeye gerek yok.
+Sadece 0-128 arası yeterli (pozitif frekanslar).
+
+
+S Nedir? (Chirp Eğimi - Slope)
+Tanım
+S = Frekansın ne kadar hızlı arttığı
+
+S = Bandwidth / Tc
+S = 4e9 / 40e-6
+S = 100e12 Hz/s = 100 THz/saniye
+```
+
+**Anlamı:** Her saniyede frekans 100 THz artıyor
+
+---
+
+## Chirp Eğimi Nasıl Hesaplanır?
+```
+Başlangıç: 77 GHz
+Bitiş:     81 GHz
+Süre:      40 μs
+
+Frekans değişimi = 81 - 77 = 4 GHz = Bandwidth
+Zaman           = 40 μs = Tc
+
+Eğim (S) = Frekans değişimi / Zaman
+         = 4 GHz / 40 μs
+         = 100 THz/s
+
+**Obje uzakta ise:**
+- Sinyal gidip gelirken GECİKİR
+- Alınan sinyal, gönderilenden GERİDE kalır
+
+---
+
+## Beat Frekansı (fb)
+
+**Radar aynı anda hem gönderir hem alır:**
+```
+Zaman t = 20 μs'de:
+  Gönderilen frekans: 79 GHz
+  Alınan frekans:     78 GHz (gecikme yüzünden)
+  
+Beat frekansı = 79 - 78 = 1 GHz
+
+**Beat frekansı formülü:**
+```
+fb = S × τ
+τ = Gecikme süresi = 2R / c
+R = Mesafe
+c = Işık hızı
+
+fb = S × (2R / c)
+```
+
+---
+
+## Mesafe Formülüne Geçiş
+```
+fb = S × (2R / c)
+
+## Mesafe Formülüne Geçiş
+```
+fb = S × (2R / c)
+
+Çözersek:
+fb × c = S × 2R
+R = (fb × c) / (2S)
+```
+
+**MESAFE FORMÜLÜ:**
+```
+R = (c × fb) / (2 × S)
+
+freqAxis_STFT_half = [0, 25k, 50k, 75k, ..., 3.175MHz]
+```
+
+**Bu frekanslar = Beat frekansları (fb)**
+
+---
+
+## Frekansı Mesafeye Çevirme
+```
+fb = 100 kHz ise:
+
+R = (100e3 × 3e8) / (2 × 100e12)
+R = 3e13 / 2e14
+R = 0.15 m = 15 cm
+
+rangeAxis_STFT = (freqAxis_STFT_half * c) / (2 * S)
+```
+
+| Değişken | Değer | Açıklama |
+|----------|-------|----------|
+| **freqAxis_STFT_half** | [0, 25k, 50k, ...] | Beat frekansları (fb) |
+| **c** | 3×10⁸ m/s | Işık hızı |
+| **S** | 100 THz/s | Chirp eğimi |
+| **2** | Sabit | Gidiş + dönüş yolu |
+
+
+## ÖZET
+
+| Soru | Cevap |
+|------|-------|
+| **S nedir?** | Chirp eğimi = Bandwidth / Tc = 100 THz/s |
+| **Neden S?** | Frekans değişim hızı, beat frekansını etkiler |
+| **Neden c?** | Işık hızı, mesafe = hız × zaman |
+| **Neden 2?** | Sinyal gidip gelir (2R) |
+| **Neden bu formül?** | Fizik: fb = S×(2R/c) → R = (c×fb)/(2S) |
+| **rangeAxis_STFT?** | FFT binlerini mesafeye çevirir |
+
+**Basit cevap:**
+```
+FFT bize frekans verir (beat frekansı)
+Beat frekansı ∝ Mesafe
+Formül: Mesafe = (Frekans × c) / (2 × S)
+Böylece grafik: Frekans yerine MESAFE gösterir
+
+% Bu aslında:
+
+% Zamanla mesafenin nasıl değiştiğini gösterir
+% Obje hareket ediyorsa mesafe değişir
+% RANGE-TIME haritası
