@@ -50,7 +50,7 @@ lambda = c / fc;
 
 
 disp('==== VERİ OKUMA ====');
-fileName = 'adc_data_ref1.bin';
+fileName = 'adc_data_Hizli.bin';
 
 adcData = readDCA1000(fileName, numADCSamples, numADCBits, numRX, isReal);
 
